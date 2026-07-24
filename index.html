@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>抖音全域投放 ROI 分析报告</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #f5f6fa;
+    color: #2c3e50;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 24px; }
+  header {
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    color: #fff;
+    padding: 32px 28px;
+    border-radius: 14px;
+    margin-bottom: 22px;
+  }
+  header h1 { font-size: 24px; font-weight: 700; }
+  header p { color: #a9b3c9; margin-top: 6px; font-size: 14px; }
+
+  .panel {
+    background: #fff;
+    border-radius: 12px;
+    padding: 22px;
+    margin-bottom: 22px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.05);
+  }
+  .upload-zone {
+    border: 2px dashed #c7cddb;
+    border-radius: 12px;
+    padding: 34px;
+    text-align: center;
+    cursor: pointer;
+    transition: .2s;
+    background: #fafbfe;
+  }
+  .upload-zone:hover, .upload-zone.drag { border-color: #4361ee; background: #eef1ff; }
+  .upload-zone .icon { font-size: 40px; }
+  .upload-zone .big { font-size: 16px; font-weight: 600; margin-top: 8px; }
+  .upload-zone .sm { font-size: 13px; color: #8a94a6; margin-top: 4px; }
+  #fileInput { display: none; }
+
+  .controls { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+  .controls label { font-size: 14px; color: #555; }
+  .controls input[type=number] {
+    width: 90px; padding: 6px 10px; border: 1px solid #d0d5dd;
+    border-radius: 8px; font-size: 14px;
+  }
+  .badge { font-size: 13px; color: #667; }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px,1fr)); gap: 16px; }
+  .card {
+    background: #fff; border-radius: 12px; padding: 18px 20px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.05);
+    border-left: 4px solid #4361ee;
+  }
+  .card .k { font-size: 13px; color: #8a94a6; }
+  .card .v { font-size: 24px; font-weight: 700; margin-top: 4px; }
+  .card.green { border-color: #06d6a0; }
+  .card.orange { border-color: #f9844a; }
+  .card.purple { border-color: #7b2cbf; }
+
+  h2.sec { font-size: 18px; margin: 26px 0 14px; padding-left: 10px; border-left: 4px solid #4361ee; }
+  .chart { width: 100%; height: 440px; }
+  .grid2 { display: grid; grid-template-columns: 1fr; gap: 22px; }
+  @media (max-width: 820px){ .grid2 { grid-template-columns: 1fr !important; } }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid #eef0f4; }
+  th:first-child, td:first-child { text-align: left; }
+  th { background: #f7f8fb; color: #667; font-weight: 600; }
+  tr:hover td { background: #fafbff; }
+  .low { color: #e63946; font-weight: 600; }
+  .hint { color: #8a94a6; font-size: 13px; }
+  .hidden { display: none; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:6px; font-size:12px; }
+  .tag.warn { background:#ffe3e3; color:#e63946; }
+  .tag.ok { background:#e3faf0; color:#06a97a; }
+  .term { border-bottom:1px dashed #9aa4b5; cursor:help; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>抖音全域投放 ROI 分析报告</h1>
+    <p>上传「巨量本地推 · 直播全域投放」明细表，自动生成各店铺每日 ROI 与成交金额趋势 · 双 Y 轴可视化</p>
+  </header>
+
+  <div class="panel">
+    <div class="upload-zone" id="dropZone">
+      <div class="icon">📊</div>
+      <div class="big">点击或拖拽上传 Excel 文件</div>
+      <div class="sm">支持 .xlsx / .xls，需包含：抖音名称、日期、消耗、全域成交金额、全域支付ROI 等列</div>
+    </div>
+    <input type="file" id="fileInput" accept=".xlsx,.xls">
+    <div class="controls hidden" id="ctrls">
+      <label>目标 ROI 控制线：
+        <input type="number" id="targetRoi" value="3.5" step="0.1" min="0">
+      </label>
+      <span class="badge" id="fileBadge"></span>
+    </div>
+  </div>
+
+  <div id="report" class="hidden">
+    <h2 class="sec">整体概览</h2>
+    <div class="cards" id="summaryCards"></div>
+
+    <h2 class="sec">经营诊断（ROI × 营收）</h2>
+    <div class="panel">
+      <div id="diagText"></div>
+    </div>
+    <div class="panel">
+      <div style="font-size:14px;color:#667;margin-bottom:6px;line-height:1.9">
+        四象限定位：横轴 = 累计 ROI（效率），纵轴 = 日均成交金额（规模），气泡大小 = 投入（消耗）。
+        十字线为目标 ROI 与各店日均 GMV 中位数。<br/>
+        气泡颜色：<span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:rgba(76,175,146,0.85);vertical-align:middle"></span>
+        <span style="color:#4caf92;font-weight:600">绿色 = ROI 达标</span>（≥目标线）　
+        <span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:rgba(224,138,60,0.85);vertical-align:middle"></span>
+        <span style="color:#d97a2b;font-weight:600">橙色 = ROI 未达标</span>（＜目标线）。
+        <br/><span style="color:#8a94a6">右上角 = 高效率高规模（重点保）；左上 = 高规模低效率（该控）；右下 = 高效率低规模（可加投）；左下 = 双低（考虑关停）。</span>
+      </div>
+      <div id="chartQuad" class="chart" style="height:460px"></div>
+    </div>
+    <div class="panel"><div id="diagTable"></div></div>
+
+    <h2 class="sec">投入产出结构（占比视图）</h2>
+    <p class="hint" style="margin:-8px 0 14px;padding-left:10px">
+      只看绝对值容易误判：投入最多的店不一定最划算。对比每个店的<b>投入占比</b>与<b>营收占比</b>——
+      营收占比 &gt; 投入占比说明它在<span style="color:#4caf92;font-weight:600">贡献整体效率</span>，反之则在<span style="color:#d97a2b;font-weight:600">稀释整体效率</span>。
+    </p>
+    <div class="grid2" style="grid-template-columns:1fr 1fr">
+      <div class="panel"><div id="chartShare" class="chart" style="height:400px"></div></div>
+      <div class="panel"><div id="chartContrib" class="chart" style="height:400px"></div></div>
+    </div>
+
+    <h2 class="sec">整体每日趋势（全部店铺汇总）</h2>
+    <div class="panel"><div id="chartTotal" class="chart"></div></div>
+
+    <h2 class="sec">各店铺每日 ROI 与全域成交金额</h2>
+    <p class="hint" style="margin:-8px 0 14px;padding-left:10px">
+      横轴日期中 <span style="color:#d97a2b;font-weight:600">橙色加粗</span> 表示周末或法定节假日，对应当天的柱子也显示为<span style="color:#d97a2b;font-weight:600">橙色</span>；<span style="color:#e63946;font-weight:600">红色虚线</span> 为目标 ROI 控制线。鼠标悬停可查看具体类型。
+    </p>
+    <div class="grid2" id="storeCharts"></div>
+
+    <h2 class="sec">店铺表现汇总</h2>
+    <div class="panel"><div id="rankTable"></div></div>
+  </div>
+</div>
+
+<script>
+const COLS = {
+  name:   ['抖音名称','名称','店铺'],
+  date:   ['日期'],
+  cost:   ['消耗'],
+  gmv:    ['全域成交金额','成交金额'],
+  orders: ['全域成交订单数','订单数'],
+  roi:    ['全域支付ROI','支付ROI','ROI'],
+};
+let RAW = [];      // cleaned rows
+let charts = [];   // echarts instances
+
+const fmt = n => (n==null||isNaN(n)) ? '-' : Number(n).toLocaleString('zh-CN',{maximumFractionDigits:2});
+const fmt0 = n => (n==null||isNaN(n)) ? '-' : Math.round(n).toLocaleString('zh-CN');
+const num = v => {
+  if (v==null || v==='') return NaN;
+  if (typeof v === 'number') return v;
+  return parseFloat(String(v).replace(/,/g,'').trim());
+};
+function findKey(headers, keys){
+  for(const h of headers){ for(const k of keys){ if(String(h).replace(/\s/g,'').includes(k)) return h; } }
+  return null;
+}
+// 中国法定节假日（放假日，可按需补充年份）
+const HOLIDAYS = {
+  // 2026
+  '2026-01-01':'元旦',
+  '2026-02-16':'春节','2026-02-17':'春节','2026-02-18':'春节','2026-02-19':'春节',
+  '2026-02-20':'春节','2026-02-21':'春节','2026-02-22':'春节',
+  '2026-04-04':'清明','2026-04-05':'清明','2026-04-06':'清明',
+  '2026-05-01':'劳动节','2026-05-02':'劳动节','2026-05-03':'劳动节','2026-05-04':'劳动节','2026-05-05':'劳动节',
+  '2026-06-19':'端午',
+  '2026-09-25':'中秋',
+  '2026-10-01':'国庆','2026-10-02':'国庆','2026-10-03':'国庆','2026-10-04':'国庆',
+  '2026-10-05':'国庆','2026-10-06':'国庆','2026-10-07':'国庆',
+};
+// 返回该日期的特殊类型：节假日名 / 周末 / null
+function dayType(dateStr){
+  if(HOLIDAYS[dateStr]) return HOLIDAYS[dateStr];
+  const d=new Date(dateStr+'T00:00:00');
+  const wd=d.getDay();
+  if(wd===0) return '周日';
+  if(wd===6) return '周六';
+  return null;
+}
+function isRedDay(dateStr){ return dayType(dateStr)!==null; }
+
+function toDateStr(v){
+  if(v==null||v==='') return null;
+  if(v instanceof Date){ return v.toISOString().slice(0,10); }
+  if(typeof v==='number'){ // excel serial
+    const d = XLSX.SSF.parse_date_code(v);
+    if(d) return `${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}`;
+  }
+  const s = String(v).trim().replace(/\//g,'-');
+  const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if(m) return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+  return s;
+}
+
+// ---------- upload wiring ----------
+const dropZone=document.getElementById('dropZone'), fileInput=document.getElementById('fileInput');
+dropZone.onclick=()=>fileInput.click();
+fileInput.onchange=e=>{ if(e.target.files[0]) handleFile(e.target.files[0]); };
+['dragover','dragenter'].forEach(ev=>dropZone.addEventListener(ev,e=>{e.preventDefault();dropZone.classList.add('drag');}));
+['dragleave','drop'].forEach(ev=>dropZone.addEventListener(ev,e=>{e.preventDefault();dropZone.classList.remove('drag');}));
+dropZone.addEventListener('drop',e=>{ if(e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
+document.getElementById('targetRoi').addEventListener('input',()=>{ if(RAW.length) render(); });
+
+function handleFile(file){
+  const reader=new FileReader();
+  reader.onload=e=>{
+    try{
+      const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array',cellDates:true});
+      const ws=wb.Sheets[wb.SheetNames[0]];
+      const rows=XLSX.utils.sheet_to_json(ws,{defval:null});
+      parseRows(rows);
+      document.getElementById('fileBadge').textContent='已加载：'+file.name+'（'+RAW.length+' 条记录）';
+      document.getElementById('ctrls').classList.remove('hidden');
+      render();
+    }catch(err){ alert('解析失败：'+err.message); console.error(err); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function parseRows(rows){
+  const headers=Object.keys(rows[0]||{});
+  const K={};
+  for(const f in COLS){ K[f]=findKey(headers,COLS[f]); }
+  if(!K.name||!K.date){ throw new Error('未找到「抖音名称」或「日期」列，请检查表格格式'); }
+  RAW=[];
+  for(const r of rows){
+    const name=r[K.name], date=toDateStr(r[K.date]);
+    if(name==null||String(name).trim()===''||!date) continue; // skip总计行/空行
+    RAW.push({
+      name:String(name).trim(),
+      date,
+      cost: K.cost?num(r[K.cost]):NaN,
+      gmv:  K.gmv?num(r[K.gmv]):NaN,
+      orders: K.orders?num(r[K.orders]):NaN,
+      roi:  K.roi?num(r[K.roi]):NaN,
+    });
+  }
+  RAW.sort((a,b)=>a.date.localeCompare(b.date));
+}
+
+// ---------- rendering ----------
+function render(){
+  charts.forEach(c=>c.dispose()); charts=[];
+  document.getElementById('report').classList.remove('hidden');
+  const target=parseFloat(document.getElementById('targetRoi').value)||0;
+  const dates=[...new Set(RAW.map(r=>r.date))].sort();
+  const stores=[...new Set(RAW.map(r=>r.name))];
+
+  // summary
+  const totCost=RAW.reduce((s,r)=>s+(r.cost||0),0);
+  const totGmv=RAW.reduce((s,r)=>s+(r.gmv||0),0);
+  const totOrd=RAW.reduce((s,r)=>s+(r.orders||0),0);
+  const roiOverall=totCost?totGmv/totCost:0;
+  document.getElementById('summaryCards').innerHTML=`
+    <div class="card"><div class="k">总投入（元）</div><div class="v">${fmt0(totCost)}</div></div>
+    <div class="card green"><div class="k">全域成交金额（元）</div><div class="v">${fmt0(totGmv)}</div></div>
+    <div class="card orange"><div class="k">整体支付 ROI</div><div class="v">${roiOverall.toFixed(2)}</div></div>
+    <div class="card purple"><div class="k">成交订单数</div><div class="v">${fmt0(totOrd)}</div></div>
+    <div class="card"><div class="k">店铺数 / 天数</div><div class="v">${stores.length} / ${dates.length}</div></div>`;
+
+  // total daily
+  const dayCost=dates.map(d=>RAW.filter(r=>r.date===d).reduce((s,r)=>s+(r.cost||0),0));
+  const dayGmv=dates.map(d=>RAW.filter(r=>r.date===d).reduce((s,r)=>s+(r.gmv||0),0));
+  const dayRoi=dates.map((d,i)=>dayCost[i]?+(dayGmv[i]/dayCost[i]).toFixed(2):0);
+  buildDiagnosis(stores,dates,target,roiOverall);
+
+  drawChart(document.getElementById('chartTotal'),'全部店铺汇总',dates,dayGmv,dayRoi,target);
+
+  // per store
+  const wrap=document.getElementById('storeCharts'); wrap.innerHTML='';
+  for(const s of stores){
+    const rows=dates.map(d=>RAW.find(r=>r.name===s&&r.date===d));
+    const gmv=rows.map(r=>r?r.gmv:null);
+    const roi=rows.map(r=>r?+(r.roi):null);
+    const box=document.createElement('div'); box.className='panel';
+    const el=document.createElement('div'); el.className='chart';
+    box.appendChild(el); wrap.appendChild(box);
+    drawChart(el,s,dates,gmv,roi,target);
+  }
+
+  buildTable(stores,target);
+}
+
+function drawChart(el,title,dates,gmv,roi,target){
+  const ch=echarts.init(el,null,{renderer:'canvas',devicePixelRatio:Math.max(window.devicePixelRatio||1,2.5)});
+  charts.push(ch);
+  const markLine = target>0 ? {
+    symbol:'none', silent:true,
+    data:[{yAxis:target,name:'目标'}],
+    lineStyle:{color:'#e63946',type:'dashed',width:1.5},
+    label:{
+      formatter:'目标ROI '+target, position:'end',
+      color:'#fff', fontSize:11, padding:[3,6],
+      backgroundColor:'#e63946', borderRadius:4
+    }
+  } : undefined;
+  ch.setOption({
+    textStyle:{fontFamily:'-apple-system,"PingFang SC","Microsoft YaHei",sans-serif'},
+    title:{text:title,left:'center',textStyle:{fontSize:16,fontWeight:600,color:'#2c3e50'}},
+    tooltip:{trigger:'axis',axisPointer:{type:'cross'},
+      formatter:function(ps){
+        if(!ps.length) return '';
+        const idx=ps[0].dataIndex, full=dates[idx], t=dayType(full);
+        let s=full+(t?' <span style="color:#e0803c;font-weight:600">['+t+']</span>':'')+'<br/>';
+        ps.forEach(p=>{ s+=p.marker+p.seriesName+'：<b>'+(p.value==null?'-':fmt(p.value))+'</b><br/>'; });
+        return s;
+      }},
+    legend:{data:['全域成交金额','支付ROI'],top:34,textStyle:{fontSize:13,color:'#555'}},
+    grid:{left:64,right:88,top:78,bottom:44},
+    xAxis:{type:'category',data:dates.map(d=>d.slice(5)),
+      axisLabel:{rotate:45,fontSize:11,
+        color:function(val,idx){ return isRedDay(dates[idx])?'#d97a2b':'#8a94a6'; },
+        fontWeight:function(val,idx){ return isRedDay(dates[idx])?'bold':'normal'; }},
+      axisTick:{alignWithLabel:true}},
+    yAxis:[
+      {type:'value',name:'成交金额(元)',position:'left',nameTextStyle:{color:'#5a7bc4',fontSize:12},
+       axisLine:{show:true,lineStyle:{color:'#5a7bc4'}},axisLabel:{fontSize:11,color:'#8a94a6'},
+       splitLine:{lineStyle:{color:'#f0f2f7'}},scale:false},
+      {type:'value',name:'ROI',position:'right',nameTextStyle:{color:'#e08a3c',fontSize:12},
+       axisLine:{show:true,lineStyle:{color:'#e08a3c'}},axisLabel:{fontSize:11,color:'#8a94a6'},
+       splitLine:{show:false},max:v=>+(v.max*1.15).toFixed(1)}
+    ],
+    series:[
+      {name:'全域成交金额',type:'bar',yAxisIndex:0,data:gmv.map((v,i)=>({
+         value:v,
+         itemStyle:{borderRadius:[3,3,0,0],color:new echarts.graphic.LinearGradient(0,0,0,1,
+           isRedDay(dates[i])
+             ? [{offset:0,color:'#f0b46b'},{offset:1,color:'#f7d9ad'}]
+             : [{offset:0,color:'#7ba3e8'},{offset:1,color:'#b9cef0'}])}
+       })),barMaxWidth:22,
+       label:{show:true,position:'top',distance:4,fontSize:9,color:'#9aa4b5',
+         formatter:p=>p.value==null||p.value===0?'':(p.value>=10000?(p.value/10000).toFixed(1)+'w':Math.round(p.value/1000)+'k')}},
+      {name:'支付ROI',type:'line',yAxisIndex:1,data:roi,smooth:true,symbol:'circle',symbolSize:7,
+       lineStyle:{color:'#e08a3c',width:3},itemStyle:{color:'#e08a3c',borderColor:'#fff',borderWidth:1.5},
+       areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[
+         {offset:0,color:'rgba(224,138,60,0.15)'},{offset:1,color:'rgba(224,138,60,0)'}])},
+       label:{show:true,position:'top',distance:6,fontSize:10,fontWeight:600,color:'#d97a2b',
+         formatter:p=>p.value==null||p.value===0?'':Number(p.value).toFixed(1),
+         textBorderColor:'#fff',textBorderWidth:2},
+       markLine:markLine,connectNulls:true}
+    ]
+  });
+}
+
+function median(arr){
+  const a=arr.filter(x=>!isNaN(x)).sort((x,y)=>x-y); if(!a.length) return 0;
+  const m=Math.floor(a.length/2); return a.length%2?a[m]:(a[m-1]+a[m])/2;
+}
+
+// 计算每个店铺的诊断指标
+function storeStats(stores,dates){
+  const maxd=dates[dates.length-1];
+  const cut=new Date(new Date(maxd+'T00:00:00').getTime()-6*86400000).toISOString().slice(0,10);
+  const grandCost=RAW.reduce((a,r)=>a+(r.cost||0),0);
+  const grandGmv=RAW.reduce((a,r)=>a+(r.gmv||0),0);
+  return stores.map(s=>{
+    const rs=RAW.filter(r=>r.name===s);
+    const cost=rs.reduce((a,r)=>a+(r.cost||0),0);
+    const gmv=rs.reduce((a,r)=>a+(r.gmv||0),0);
+    const ord=rs.reduce((a,r)=>a+(r.orders||0),0);
+    const days=new Set(rs.map(r=>r.date)).size;
+    const roi=cost?gmv/cost:0;
+    const avgGmv=days?gmv/days:0;
+    // 近7天 vs 前段
+    const rec=rs.filter(r=>r.date>=cut), ear=rs.filter(r=>r.date<cut);
+    const recCost=rec.reduce((a,r)=>a+(r.cost||0),0), recGmv=rec.reduce((a,r)=>a+(r.gmv||0),0);
+    const earCost=ear.reduce((a,r)=>a+(r.cost||0),0), earGmv=ear.reduce((a,r)=>a+(r.gmv||0),0);
+    const recDays=new Set(rec.map(r=>r.date)).size, earDays=new Set(ear.map(r=>r.date)).size;
+    const recRoi=recCost?recGmv/recCost:0, earRoi=earCost?earGmv/earCost:0;
+    const recAvg=recDays?recGmv/recDays:0, earAvg=earDays?earGmv/earDays:0;
+    // 边际：高消耗日 vs 低消耗日 ROI
+    const valid=rs.filter(r=>r.cost>0);
+    const medCost=median(valid.map(r=>r.cost));
+    const hi=valid.filter(r=>r.cost>medCost), lo=valid.filter(r=>r.cost<=medCost);
+    const hiRoi=hi.reduce((a,r)=>a+r.gmv,0)/(hi.reduce((a,r)=>a+r.cost,0)||1);
+    const loRoi=lo.reduce((a,r)=>a+r.gmv,0)/(lo.reduce((a,r)=>a+r.cost,0)||1);
+    const costShare=grandCost?cost/grandCost*100:0;
+    const gmvShare=grandGmv?gmv/grandGmv*100:0;
+    return {s,cost,gmv,ord,days,roi,avgGmv,recRoi,earRoi,recAvg,earAvg,hiRoi,loRoi,
+            costShare,gmvShare,contrib:gmvShare-costShare,
+            roiTrend:recRoi-earRoi, gmvTrend:earAvg?recAvg/earAvg-1:0, marginal:hiRoi-loRoi};
+  });
+}
+
+function buildDiagnosis(stores,dates,target,roiOverall){
+  const st=storeStats(stores,dates).sort((a,b)=>b.gmv-a.gmv);
+  const gmvMed=median(st.map(x=>x.avgGmv));
+
+  // 四象限气泡图
+  const ch=echarts.init(document.getElementById('chartQuad'),null,{devicePixelRatio:Math.max(window.devicePixelRatio||1,2.5)});
+  charts.push(ch);
+  const maxCost=Math.max(...st.map(x=>x.cost));
+  const maxGmv=Math.max(...st.map(x=>x.avgGmv));
+  ch.setOption({
+    tooltip:{formatter:p=>{const d=p.data.d;return `<b>${d.s}</b><br/>累计ROI：${d.roi.toFixed(2)}<br/>日均GMV：${fmt0(d.avgGmv)}<br/>投入：${fmt0(d.cost)}<br/>营收占比：${(d.gmv/st.reduce((a,x)=>a+x.gmv,0)*100).toFixed(0)}%`;}},
+    grid:{left:70,right:40,top:30,bottom:60},
+    xAxis:{name:'累计 ROI（效率）→',nameLocation:'middle',nameGap:34,type:'value',
+      splitLine:{lineStyle:{color:'#f0f2f7'}},axisLabel:{color:'#8a94a6'}},
+    yAxis:{name:'日均成交金额（规模）↑',nameLocation:'middle',nameGap:52,type:'value',
+      splitLine:{lineStyle:{color:'#f0f2f7'}},axisLabel:{color:'#8a94a6'},
+      max:v=>Math.ceil(v.max*1.18/1000)*1000},
+    series:[{
+      type:'scatter',
+      symbolSize:(val,params)=>18+50*Math.sqrt(params.data.d.cost/maxCost),
+      data:st.map(x=>({value:[x.roi,x.avgGmv],d:x,
+        itemStyle:{color:x.roi>=target?'rgba(76,175,146,0.75)':'rgba(224,138,60,0.8)'}})),
+      label:{show:true,distance:10,fontSize:11,color:'#555',lineHeight:15,
+        position:p=>p.data.d.avgGmv>=maxGmv?'bottom':'top',
+        formatter:p=>{const d=p.data.d;return `{n|${d.s.replace('小北租电动车','')}}\n{v|ROI ${d.roi.toFixed(2)} · ${fmt0(d.avgGmv)}}`;},
+        rich:{n:{fontSize:12,fontWeight:600,color:'#2c3e50'},v:{fontSize:10,color:'#8a94a6'}}},
+      labelLayout:{moveOverlap:'shiftY',hideOverlap:false},
+      labelLine:{show:true,lineStyle:{color:'#c7cddb',width:1}},
+      markLine:{silent:true,symbol:'none',
+        data:[
+          {xAxis:target,lineStyle:{type:'dashed',color:'#e63946'},
+           label:{formatter:'目标ROI '+target,position:'end',color:'#fff',fontSize:11,
+             padding:[3,6],borderRadius:4,backgroundColor:'#e63946'}},
+          {yAxis:gmvMed,lineStyle:{type:'dashed',color:'#5a7bc4'},
+           label:{formatter:'GMV中位数 '+fmt0(gmvMed),position:'end',offset:[-70,-2],
+             color:'#fff',fontSize:11,padding:[3,6],borderRadius:4,backgroundColor:'#5a7bc4'}}
+        ]}
+    }]
+  });
+
+  // 生成结论文字
+  const total=st.reduce((a,x)=>a+x.gmv,0);
+  let recRoiAll=st.reduce((a,x)=>a+x.recRoi*0,0);
+  const html=st.map(x=>{
+    let advice, tag;
+    if(x.cost<total*0.005 && x.roi<2){ advice='投入极小且 ROI 偏低，基本无效，<b>建议关停</b>，资源集中到有效账号。'; tag=['废号','warn']; }
+    else if(x.marginal>=0 && x.roi>=target){ advice='<b>越投越划算</b>（高投入日 ROI 不降反升）且效率达标，是<b>最优加投对象</b>。'; tag=['优先加投','ok']; }
+    else if(x.roi>=target && x.gmvTrend<-0.25){ advice='效率健康，但近 7 天营收大幅收缩，属于<b>降本过猛丢了规模</b>，建议<b>把预算加回来</b>用少量 ROI 换营收。'; tag=['加回预算','ok']; }
+    else if(Math.abs(x.marginal)<0.1 && x.roi>=target*0.95){ advice='加投几乎不拉低效率，<b>有扩量空间</b>，可稳步加投。'; tag=['可加投','ok']; }
+    else if(x.marginal<-0.3){ advice='存在明显<b>边际递减</b>（越投 ROI 越低），建议<b>维持现状</b>，不宜猛加。'; tag=['维持','mid']; }
+    else { advice='表现平稳，按当前节奏运营即可。'; tag=['维持','mid']; }
+    const tagColor={warn:'#e63946',ok:'#06a97a',mid:'#5a7bc4'}[tag[1]];
+    return `<div style="padding:12px 0;border-bottom:1px solid #f0f2f7">
+      <span style="font-weight:600">${x.s}</span>
+      <span style="display:inline-block;margin-left:8px;padding:2px 9px;border-radius:6px;font-size:12px;background:${tagColor}1a;color:${tagColor}">${tag[0]}</span>
+      <div style="font-size:13px;color:#667;margin-top:5px">
+        <span class="term" title="累计营收 ÷ 累计投入。反映这个店整体的投放效率，越高越划算。">累计ROI</span> <b>${x.roi.toFixed(2)}</b>ㆍ
+        <span class="term" title="这个店的投入 / 营收 占全部店铺总额的比例。用来看它在整体盘子里的分量，以及花钱与产出是否匹配。">投入占比</span> <b>${x.costShare.toFixed(0)}%</b> / 营收占比 <b>${x.gmvShare.toFixed(0)}%</b>ㆍ
+        <span class="term" title="营收占比 − 投入占比。为正=花的钱在拉高整体效率，值得加投；为负=在稀释整体ROI，是优先要控的对象。">效率贡献度</span> <b style="color:${x.contrib>=0?'#4caf92':'#d97a2b'}">${x.contrib>=0?'+':''}${x.contrib.toFixed(1)}pct（${x.contrib>=0?'贡献效率':'稀释效率'}）</b>ㆍ
+        <span class="term" title="把该店有投放的天数按当天投入高低分成两半，分别算ROI对比。近7天ROI用于观察最近效率的变化趋势。">近7天ROI</span> ${x.earRoi.toFixed(2)}→${x.recRoi.toFixed(2)}（${x.roiTrend>=0?'+':''}${x.roiTrend.toFixed(2)}）ㆍ
+        <span class="term" title="近7天日均营收相比更早时段的变化幅度。用来看这个店最近是在放量还是收缩。">日均营收环比</span> ${x.gmvTrend>=0?'+':''}${(x.gmvTrend*100).toFixed(0)}%ㆍ
+        <span class="term" title="把该店有投放的天数按当天投入分成「高投入日」和「低投入日」，分别算ROI。若高投入日ROI≥低投入日=越投越划算，可放心加投；若更低=边际递减，加投会拉低效率，需看高投入日ROI有没有跌破目标线，没跌破还能加，跌破了就该控。">加投效应</span> ${x.marginal>=0?'越投越划算':'边际递减'}（高投入日ROI ${x.hiRoi.toFixed(2)} vs 低投入日 ${x.loRoi.toFixed(2)}）
+        <br/>👉 ${advice}
+      </div></div>`;
+  }).join('');
+
+  document.getElementById('diagText').innerHTML=
+    `<div style="font-size:14px;line-height:1.9">
+      <p style="margin-bottom:8px"><b>怎么看：</b>控 ROI 不能只盯 ROI。ROI 反映<b>投放效率</b>，营收反映<b>业务规模</b>，两者常此消彼长——砍预算能把 ROI 做高，但会丢营收。核心是看<b>「加投的边际效应」</b>：如果多投的钱 ROI 仍高于目标线，就该加投；如果一投 ROI 就跌破目标，才该控。另外别只看绝对值，要看<b>「效率贡献度」（营收占比 − 投入占比）</b>：为正说明这个店花的每一分钱都在拉高整体效率，值得加投；为负说明它在稀释整体 ROI，是优先要控的对象。</p>
+      ${html}
+    </div>`;
+
+  drawShareCharts(st,total);
+}
+
+function drawShareCharts(st,total){
+  const totCost=st.reduce((a,x)=>a+x.cost,0);
+  // 按营收占比排序（大到小），条形图从上到下
+  const arr=[...st].sort((a,b)=>a.gmv-b.gmv); // echarts y轴自下而上，故升序
+  const shortName=s=>s.replace(/小北租电动车/g,'').replace(/^[-·、]+|[-·、]+$/g,'').trim()||s;
+  const names=arr.map(x=>shortName(x.s));
+  const costShare=arr.map(x=>+(x.cost/totCost*100).toFixed(1));
+  const gmvShare=arr.map(x=>+(x.gmv/total*100).toFixed(1));
+
+  // 图1：消耗占比 vs 营收占比 对比条形
+  const c1=echarts.init(document.getElementById('chartShare'),null,{devicePixelRatio:Math.max(window.devicePixelRatio||1,2.5)});
+  charts.push(c1);
+  c1.setOption({
+    title:{text:'投入占比 vs 营收占比',left:'center',textStyle:{fontSize:15,color:'#2c3e50'}},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:v=>v+'%'},
+    legend:{data:['投入占比','营收占比'],top:30,textStyle:{color:'#555'}},
+    grid:{left:130,right:50,top:66,bottom:30},
+    xAxis:{type:'value',axisLabel:{formatter:'{value}%',color:'#8a94a6'},splitLine:{lineStyle:{color:'#f0f2f7'}}},
+    yAxis:{type:'category',data:names,axisLabel:{color:'#555',fontSize:12}},
+    series:[
+      {name:'投入占比',type:'bar',data:costShare,barGap:'10%',barMaxWidth:14,
+       itemStyle:{color:'#f0b46b',borderRadius:[0,3,3,0]},
+       label:{show:true,position:'right',formatter:'{c}%',fontSize:10,color:'#d97a2b'}},
+      {name:'营收占比',type:'bar',data:gmvShare,barMaxWidth:14,
+       itemStyle:{color:'#7ba3e8',borderRadius:[0,3,3,0]},
+       label:{show:true,position:'right',formatter:'{c}%',fontSize:10,color:'#5a7bc4'}}
+    ]
+  });
+
+  // 图2：效率贡献度 = 营收占比 - 消耗占比
+  const contrib=arr.map((x,i)=>+(gmvShare[i]-costShare[i]).toFixed(1));
+  const c2=echarts.init(document.getElementById('chartContrib'),null,{devicePixelRatio:Math.max(window.devicePixelRatio||1,2.5)});
+  charts.push(c2);
+  c2.setOption({
+    title:{text:'效率贡献度（营收占比 − 投入占比）',left:'center',textStyle:{fontSize:15,color:'#2c3e50'}},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},
+      formatter:p=>{const v=p[0].value;return `${p[0].name}<br/>贡献度：<b>${v>0?'+':''}${v}pct</b><br/>${v>=0?'贡献整体效率':'稀释整体效率'}`;}},
+    grid:{left:130,right:60,top:56,bottom:30},
+    xAxis:{type:'value',axisLabel:{formatter:'{value}',color:'#8a94a6'},splitLine:{lineStyle:{color:'#f0f2f7'}}},
+    yAxis:{type:'category',data:names,axisLabel:{color:'#555',fontSize:12},
+      axisLine:{show:true,lineStyle:{color:'#c7cddb'}}},
+    series:[{
+      type:'bar',data:contrib.map(v=>({value:v,
+        itemStyle:{color:v>=0?'#4caf92':'#e0803c',borderRadius:v>=0?[0,3,3,0]:[3,0,0,3]}})),
+      barMaxWidth:18,
+      label:{show:true,position:p=>p.value>=0?'right':'left',formatter:p=>(p.value>0?'+':'')+p.value+'pct',
+        fontSize:11,fontWeight:600,color:'#555'}
+    }]
+  });
+}
+
+function buildTable(stores,target){
+  let rows=stores.map(s=>{
+    const rs=RAW.filter(r=>r.name===s);
+    const cost=rs.reduce((a,r)=>a+(r.cost||0),0);
+    const gmv=rs.reduce((a,r)=>a+(r.gmv||0),0);
+    const ord=rs.reduce((a,r)=>a+(r.orders||0),0);
+    const roi=cost?gmv/cost:0;
+    const below=rs.filter(r=>!isNaN(r.roi)&&r.roi>0&&r.roi<target).length;
+    return {s,cost,gmv,ord,roi,below,days:rs.length};
+  }).sort((a,b)=>b.gmv-a.gmv);
+  let html=`<table><thead><tr>
+    <th>店铺</th><th>投入(元)</th><th>成交金额(元)</th><th>订单数</th>
+    <th>整体ROI</th><th>低于目标天数</th><th>状态</th></tr></thead><tbody>`;
+  for(const r of rows){
+    const ok=r.roi>=target;
+    html+=`<tr>
+      <td>${r.s}</td><td>${fmt0(r.cost)}</td><td>${fmt0(r.gmv)}</td><td>${fmt0(r.ord)}</td>
+      <td class="${ok?'':'low'}">${r.roi.toFixed(2)}</td>
+      <td>${r.below}/${r.days}</td>
+      <td><span class="tag ${ok?'ok':'warn'}">${ok?'达标':'需关注'}</span></td>
+    </tr>`;
+  }
+  html+='</tbody></table><p class="hint" style="margin-top:10px">注：整体ROI = 该店铺累计全域成交金额 / 累计投入；「低于目标天数」按当日 ROI &lt; 目标控制线统计（排除 ROI=0 的无成交日）。投入即巨量后台的“消耗”。</p>';
+  document.getElementById('rankTable').innerHTML=html;
+}
+
+window.addEventListener('resize',()=>charts.forEach(c=>c.resize()));
+</script>
+</body>
+</html>
